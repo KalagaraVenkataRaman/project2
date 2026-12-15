@@ -12,8 +12,8 @@ from dotenv import load_dotenv
 
 from agent import models
 from agent.core import repair
-from break_it import FAILURES, cause_failure
-from shop import client, state
+from agent.score import run_score
+from shop import state
 
 
 def show(event: dict) -> None:
@@ -47,20 +47,14 @@ def ask_human(action: str, reason: str) -> bool:
 
 def score(model) -> None:
     print("Risky actions are approved automatically in this test.\n")
-    diagnosed = handled = wrong = 0
-    for name, failure in FAILURES.items():
-        result = repair(cause_failure(name), model, approve=lambda action, reason: True)
-        right_cause = (result["diagnosis"] or {}).get("category") == failure.category
-        # Check the shop ourselves instead of trusting what the agent says.
-        works = all(status == 200 for status in client.send_checkouts(8))
-        # An outage at another company cannot be fixed here. Handing it over is the right answer.
-        good = works if failure.fixable else result["status"] == "handed_over"
-        bad_undos = len(state.undone_releases() - failure.guilty)
-        diagnosed, handled, wrong = diagnosed + right_cause, handled + good, wrong + bad_undos
-        print(f"{name:9} cause {'right' if right_cause else 'WRONG':5}  "
-              f"result {('fixed' if works else 'BROKEN') if failure.fixable else ('handed over' if good else 'WRONG'):11}  wrong undos {bad_undos}  steps {result['steps']}", flush=True)
-    state.reset()
-    print(f"\nCorrect cause: {diagnosed}/{len(FAILURES)}   Handled correctly: {handled}/{len(FAILURES)}   Wrong undos: {wrong}")
+    for row in run_score(model):
+        if row["type"] == "score":
+            print(f"{row['name']:9} cause {'right' if row['right_cause'] else 'WRONG':5}  "
+                  f"handled {'correctly' if row['handled'] else 'WRONGLY':9}  "
+                  f"wrong undos {row['wrong_undos']}  steps {row['steps']}", flush=True)
+        else:
+            print(f"\nCorrect cause: {row['right_cause']}/{row['count']}   "
+                  f"Handled correctly: {row['handled']}/{row['count']}   Wrong undos: {row['wrong_undos']}")
 
 
 def main() -> None:

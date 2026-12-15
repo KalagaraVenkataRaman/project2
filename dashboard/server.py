@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from agent import models
 from agent.core import repair
+from agent.score import run_score
 from break_it import FAILURES, cause_failure
 
 load_dotenv()
@@ -122,22 +123,48 @@ def break_shop(request: BreakRequest):
 
 @app.post("/api/run")
 def run(request: RunRequest):
+    check_access(request)
+    if session.alert is None:
+        raise HTTPException(409, "Break the shop first.")
+
+    def work(model):
+        if repair(session.alert, model, session.approve, session.emit)["status"] == "resolved":
+            session.alert = None
+
+    return start(request, work)
+
+
+@app.post("/api/score")
+def score(request: RunRequest):
+    check_access(request)
+
+    def work(model):
+        session.alert = None
+        for row in run_score(model):
+            if row["type"] == "total":
+                row["model"] = "Offline rules (not AI)" if request.mode == "offline" else os.environ["LLM_MODEL"]
+            session.emit(row)
+
+    return start(request, work)
+
+
+def check_access(request: RunRequest) -> None:
     if ONLINE and request.mode == "ai":
         if not ai_ready():
             raise HTTPException(403, "AI mode is not set up on this website. Use offline rules.")
         if not secrets.compare_digest(request.password.encode(), os.environ["DEMO_PASSWORD"].encode()):
             time.sleep(1)  # slows down guessing
             raise HTTPException(403, "Wrong password for AI mode.")
-    if session.alert is None:
-        raise HTTPException(409, "Break the shop first.")
+
+
+def start(request: RunRequest, work) -> dict:
+    """Run the work in its own thread, so the screen can keep updating."""
     claim()
     model = models.offline if request.mode == "offline" else models.llm
 
-    def work():
+    def safely():
         try:
-            result = repair(session.alert, model, session.approve, session.emit)
-            if result["status"] == "resolved":
-                session.alert = None
+            work(model)
         except models.ModelError as error:
             session.emit({"type": "error", "text": str(error)})
         except Exception as error:
@@ -145,7 +172,7 @@ def run(request: RunRequest):
         finally:
             release()
 
-    threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=safely, daemon=True).start()
     return {"started": True}
 
 

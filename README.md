@@ -1,5 +1,7 @@
 # Fixit Agent
 
+**Live demo:** https://fixit-agent-production.up.railway.app
+
 An AI agent that repairs a broken app. It plans, reads logs and recent changes, names the cause
 with evidence, applies a fix, and checks that the app really works again. A human must approve
 risky actions.
@@ -31,7 +33,7 @@ The **Offline rules** mode uses fixed if/else rules, **not AI**. It only shows h
 
 ## Measure it
 
-Keep `start.py` running. In a second terminal, activate again, then:
+Click **Score all failures** on the live screen. Or keep `start.py` running and, in a second terminal, activate again, then:
 
 ```
 python run_agent.py --score
@@ -86,6 +88,7 @@ Online, AI mode stays off until you set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODE
 | `start.py` | Starts everything |
 | `agent/core.py` | The agent loop and safety rules |
 | `agent/tools.py` | What the agent can do |
+| `agent/score.py` | Measures the agent |
 | `agent/models.py` | Connects to the AI, plus the offline rules |
 | `shop/` | The demo shop |
 | `break_it.py` | Causes failures |

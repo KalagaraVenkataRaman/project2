@@ -48,6 +48,7 @@
     <label>Agent <select id="mode"><option value="offline">Offline rules (not AI)</option><option value="ai">AI</option></select></label>
     <label id="lock" hidden>Password <input id="password" type="password" autocomplete="off"></label>
     <button id="run" class="main">Repair it</button>
+    <button id="score">Score all failures</button>
   </div>
 
   <div id="status" role="status">Loading…</div>
@@ -90,6 +91,14 @@ function draw(event) {
   else if (event.type === "verify") { title(event.passed ? "Check passed" : "Still broken", event.passed ? "good" : "bad"); add(item, "p", event.text); }
   else if (event.type === "rejected") { title("Blocked by the safety rules", "warn"); add(item, "p", event.text); }
   else if (event.type === "error") { title("The agent stopped", "bad"); add(item, "p", event.text); }
+  else if (event.type === "score") {
+    title(`${event.name}: ${event.handled ? "handled correctly" : "handled wrongly"}`, event.handled ? "good" : "bad");
+    add(item, "p", `Cause ${event.right_cause ? "right" : "wrong"}. Wrong undos: ${event.wrong_undos}. Steps: ${event.steps}.`);
+  }
+  else if (event.type === "total") {
+    title(`Score: ${event.handled} of ${event.count} handled correctly`);
+    add(item, "p", `Correct cause: ${event.right_cause} of ${event.count}. Wrong undos: ${event.wrong_undos}. Agent: ${event.model}.`);
+  }
   else if (event.type === "done") {
     const ok = event.status === "resolved";
     title(ok ? "Resolved" : "Handed over to a human", ok ? "good" : "warn");
@@ -109,13 +118,14 @@ function update(data) {
   if (data.events.length < shown) { $("steps").replaceChildren(); shown = 0; }
   while (shown < data.events.length) draw(data.events[shown++]);
 
-  $("break").disabled = data.busy;
+  $("break").disabled = $("score").disabled = data.busy;
   $("run").disabled = data.busy || !data.alert;
   const last = data.events.at(-1);
+  const scored = last && last.type === "total";
   const solved = last && last.type === "done" && last.status === "resolved";
   $("status").className = problem || data.alert ? "bad" : solved ? "good" : "";
   $("status").textContent = problem || (data.question ? "Waiting for your approval" : data.busy ? "Working…"
-    : data.alert ? "Alert: " + data.alert : solved ? "Checkout is working again." : "Nothing is broken yet.");
+    : data.alert ? "Alert: " + data.alert : solved ? "Checkout is working again." : scored ? "Scoring finished. See the last card." : "Nothing is broken yet.");
 
   const id = data.question ? data.question.id : null;
   if (id !== questionId) {
@@ -151,6 +161,7 @@ function answer(allow) {
 
 $("break").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/break", { what: $("what").value }); };
 $("run").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/run", { mode: $("mode").value, password: $("password").value }); };
+$("score").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/score", { mode: $("mode").value, password: $("password").value }); };
 $("yes").onclick = () => answer(true);
 $("no").onclick = () => answer(false);
 

@@ -20,6 +20,7 @@ def online(monkeypatch):
 def test_ai_needs_the_right_password_online(online):
     for body in ({"mode": "ai"}, {"mode": "ai", "password": "guess"}):
         assert web.post("/api/run", json=body).status_code == 403
+        assert web.post("/api/score", json=body).status_code == 403
 
 
 def test_ai_is_off_online_when_no_password_is_set(online, monkeypatch):

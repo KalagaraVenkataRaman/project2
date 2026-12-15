@@ -27,8 +27,14 @@ def llm(messages: list) -> dict:
                 os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions",
                 headers={"Authorization": f"Bearer {os.environ['LLM_API_KEY']}"},
                 json={"model": os.environ["LLM_MODEL"], "messages": messages, "tools": TOOL_SCHEMAS},
-                timeout=120,
+                timeout=60,
             )
+        except httpx.TimeoutException as error:
+            if wait is None:
+                raise ModelError("The AI provider was too slow to answer. Try again later.") from error
+            print(f"AI provider is slow. Trying again in {wait} seconds.", flush=True)
+            time.sleep(wait)
+            continue
         except httpx.HTTPError as error:
             raise ModelError(f"Could not reach the AI provider: {type(error).__name__}") from error
         if response.status_code not in (429, 500, 502, 503) or wait is None:

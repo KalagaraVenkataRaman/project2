@@ -75,12 +75,19 @@ def test_ai_call_waits_and_retries_when_the_provider_is_busy(monkeypatch):
     for name in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"):
         monkeypatch.setenv(name, "http://ai.example/")
     reply = {"role": "assistant", "content": "hi"}
-    answers = [httpx.Response(429), httpx.Response(200, json={"choices": [{"message": reply}]})]
+    answers = [httpx.ReadTimeout("slow"), httpx.Response(429), httpx.Response(200, json={"choices": [{"message": reply}]})]
     waits = []
-    monkeypatch.setattr(models.httpx, "post", lambda *a, **k: answers.pop(0))
+
+    def post(*args, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(models.httpx, "post", post)
     monkeypatch.setattr(models.time, "sleep", waits.append)
     assert models.llm([]) == reply
-    assert waits == [5]
+    assert waits == [5, 20]
 
 
 def test_restart_alone_does_not_pass_as_a_fix_for_a_leak():

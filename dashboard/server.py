@@ -1,6 +1,7 @@
 """The live screen. It runs one repair at a time and shows each step as it happens."""
 import os
 import random
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -19,8 +20,15 @@ from break_it import FAILURES, cause_failure
 load_dotenv()
 app = FastAPI(title="Fixit Agent")
 
-APPROVAL_SECONDS = 300
+ONLINE = "PORT" in os.environ
+APPROVAL_SECONDS = 60 if ONLINE else 300  # online, do not keep other visitors waiting
 STEP_PAUSE = float(os.getenv("STEP_PAUSE", "0.7"))  # so people can follow the demo
+
+
+def ai_ready() -> bool:
+    """Online, AI also needs a password, so strangers cannot spend the owner's AI credit."""
+    names = ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"] + (["DEMO_PASSWORD"] if ONLINE else [])
+    return all(os.getenv(name) for name in names)
 
 
 class Session:
@@ -73,6 +81,7 @@ class BreakRequest(BaseModel):
 
 class RunRequest(BaseModel):
     mode: Literal["ai", "offline"]
+    password: str = ""
 
 
 class Answer(BaseModel):
@@ -91,7 +100,7 @@ def get_state():
         return {
             "alert": session.alert, "busy": session.busy, "events": session.events,
             "question": session.question, "failures": list(FAILURES),
-            "ai_ready": all(os.getenv(n) for n in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")),
+            "ai_ready": ai_ready(), "needs_password": ONLINE,
         }
 
 
@@ -113,6 +122,12 @@ def break_shop(request: BreakRequest):
 
 @app.post("/api/run")
 def run(request: RunRequest):
+    if ONLINE and request.mode == "ai":
+        if not ai_ready():
+            raise HTTPException(403, "AI mode is not set up on this website. Use offline rules.")
+        if not secrets.compare_digest(request.password.encode(), os.environ["DEMO_PASSWORD"].encode()):
+            time.sleep(1)  # slows down guessing
+            raise HTTPException(403, "Wrong password for AI mode.")
     if session.alert is None:
         raise HTTPException(409, "Break the shop first.")
     claim()

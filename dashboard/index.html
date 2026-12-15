@@ -16,7 +16,7 @@
   header p { margin:4px 0 24px; color:var(--soft); }
   .bar { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
   label { display:grid; gap:4px; font-size:14px; color:var(--soft); }
-  select, button { font:inherit; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  select, button, input { font:inherit; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
   button { cursor:pointer; font-weight:600; }
   button.main { background:var(--main); border-color:var(--main); color:var(--bg); }
   button:disabled { opacity:.5; cursor:default; }
@@ -46,6 +46,7 @@
     <label>Failure <select id="what"><option value="random">Surprise me</option></select></label>
     <button id="break">Break the shop</button>
     <label>Agent <select id="mode"><option value="offline">Offline rules (not AI)</option><option value="ai">AI</option></select></label>
+    <label id="lock" hidden>Password <input id="password" type="password" autocomplete="off"></label>
     <button id="run" class="main">Repair it</button>
   </div>
 
@@ -100,7 +101,9 @@ function draw(event) {
 function update(data) {
   if (!ready) {
     for (const name of data.failures) { const option = add($("what"), "option", name); option.value = name; }
-    if (data.ai_ready) $("mode").value = "ai";
+    if (data.ai_ready && !data.needs_password) $("mode").value = "ai";
+    $("mode").querySelector("[value=ai]").disabled = data.needs_password && !data.ai_ready;
+    $("mode").onchange = () => { $("lock").hidden = !(data.needs_password && $("mode").value === "ai"); };
     ready = true;
   }
   if (data.events.length < shown) { $("steps").replaceChildren(); shown = 0; }
@@ -147,7 +150,7 @@ function answer(allow) {
 }
 
 $("break").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/break", { what: $("what").value }); };
-$("run").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/run", { mode: $("mode").value }); };
+$("run").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/run", { mode: $("mode").value, password: $("password").value }); };
 $("yes").onclick = () => answer(true);
 $("no").onclick = () => answer(false);
 

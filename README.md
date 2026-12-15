@@ -68,9 +68,16 @@ The model chooses what to try. Ordinary code in `agent/core.py` enforces these r
 - It must plan first, and give a diagnosis before changing anything.
 - Evidence must appear in a real tool result. This proves the quote is real, not that the
   conclusion is right.
-- Undoing a release needs human approval. No answer within 5 minutes counts as no.
+- Undoing a release needs human approval. No answer within 5 minutes (1 minute online)
+  counts as no.
 - It cannot close an incident until a check passes after its latest action.
 - It stops after 20 steps.
+
+## Put it online
+
+Any host that runs Python and sets `PORT` works. The start command is `python start.py`.
+Online, AI mode stays off until you set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` and a
+`DEMO_PASSWORD`. Visitors without the password can use the offline rules only.
 
 ## Files
 
@@ -93,5 +100,5 @@ pytest
 
 ## Limits
 
-The shop, payments, restarts and failures are simulated. The live screen has no login, so run it
-only on your own computer.
+The shop, payments, restarts and failures are simulated. All visitors to an online copy share
+one shop and one screen, and anyone can press Approve.

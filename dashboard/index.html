@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixit Agent</title>
+<style>
+  :root { --bg:#f4f6f5; --card:#fff; --ink:#17211d; --soft:#5a6762; --line:#d8dfdc; --main:#0b6b50; --bad:#b3261e; --warn:#8a5a00; --warnbg:#fff6e0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#101614; --card:#19211e; --ink:#e7eeeb; --soft:#9fada7; --line:#2f3a36; --main:#4fc39d; --bad:#ff8f86; --warn:#f0c060; --warnbg:#2b2413; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { margin:0; font-size:28px; }
+  header p { margin:4px 0 24px; color:var(--soft); }
+  .bar { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+  label { display:grid; gap:4px; font-size:14px; color:var(--soft); }
+  select, button { font:inherit; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  button { cursor:pointer; font-weight:600; }
+  button.main { background:var(--main); border-color:var(--main); color:var(--bg); }
+  button:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:3px solid var(--main); outline-offset:2px; }
+  #status { margin:24px 0; padding:12px 16px; border-radius:8px; background:var(--card); border:1px solid var(--line); font-weight:600; }
+  #status.bad { color:var(--bad); border-color:var(--bad); }
+  #status.good { color:var(--main); border-color:var(--main); }
+  ol#steps { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+  ol#steps > li { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 16px; overflow-wrap:anywhere; }
+  .name { font-weight:600; }
+  .bad .name { color:var(--bad); } .good .name { color:var(--main); } .warn .name { color:var(--warn); }
+  li p { margin:4px 0 0; } li ul, li ol { margin:4px 0 0; padding-left:22px; }
+  code { font-size:13px; }
+  #question { margin-top:16px; padding:16px; border-radius:8px; border:2px solid var(--warn); background:var(--warnbg); }
+  #question p { margin:4px 0 12px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Fixit Agent</h1>
+    <p>Break the demo shop, then watch the agent find the cause and repair it.</p>
+  </header>
+
+  <div class="bar">
+    <label>Failure <select id="what"><option value="random">Surprise me</option></select></label>
+    <button id="break">Break the shop</button>
+    <label>Agent <select id="mode"><option value="offline">Offline rules (not AI)</option><option value="ai">AI</option></select></label>
+    <button id="run" class="main">Repair it</button>
+  </div>
+
+  <div id="status" role="status">Loading…</div>
+  <ol id="steps" aria-live="polite"></ol>
+
+  <section id="question" hidden>
+    <strong id="action"></strong>
+    <p id="reason"></p>
+    <div class="bar"><button id="yes" class="main">Approve</button><button id="no">Refuse</button></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let shown = 0, questionId = null, problem = "", ready = false;
+
+// Everything goes through textContent, so log text can never run as code.
+function add(parent, tag, text) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+const READ = { check_health: "Checked the shop's health", read_logs: "Read the logs", recent_changes: "Read recent changes",
+               read_config: "Read the settings", inspect_database: "Looked at the database" };
+
+function draw(event) {
+  const item = add($("steps"), "li");
+  const title = (text, look = "") => { item.className = look; add(item, "div", text).className = "name"; };
+  const list = (tag, values, code) => {
+    const box = add(item, tag);
+    for (const value of values) code ? add(add(box, "li"), "code", value) : add(box, "li", value);
+  };
+  if (event.type === "plan") { title("Plan"); list("ol", event.steps); }
+  else if (event.type === "read") title(READ[event.tool] || event.tool);
+  else if (event.type === "diagnosis") { title("Cause found"); add(item, "p", event.cause); list("ul", event.evidence, true); }
+  else if (event.type === "action") { title("Action: " + event.action); add(item, "p", event.reason); }
+  else if (event.type === "refused") title("You refused: " + event.action, "warn");
+  else if (event.type === "verify") { title(event.passed ? "Check passed" : "Still broken", event.passed ? "good" : "bad"); add(item, "p", event.text); }
+  else if (event.type === "rejected") { title("Blocked by the safety rules", "warn"); add(item, "p", event.text); }
+  else if (event.type === "error") { title("The agent stopped", "bad"); add(item, "p", event.text); }
+  else if (event.type === "done") {
+    const ok = event.status === "resolved";
+    title(ok ? "Resolved" : "Handed over to a human", ok ? "good" : "warn");
+    add(item, "p", event.summary);
+    add(item, "p", `${event.steps} steps. Actions: ${event.actions.join(", ") || "none"}.`);
+  }
+}
+
+function update(data) {
+  if (!ready) {
+    for (const name of data.failures) { const option = add($("what"), "option", name); option.value = name; }
+    if (data.ai_ready) $("mode").value = "ai";
+    ready = true;
+  }
+  if (data.events.length < shown) { $("steps").replaceChildren(); shown = 0; }
+  while (shown < data.events.length) draw(data.events[shown++]);
+
+  $("break").disabled = data.busy;
+  $("run").disabled = data.busy || !data.alert;
+  const last = data.events.at(-1);
+  const solved = last && last.type === "done" && last.status === "resolved";
+  $("status").className = problem || data.alert ? "bad" : solved ? "good" : "";
+  $("status").textContent = problem || (data.question ? "Waiting for your approval" : data.busy ? "Working…"
+    : data.alert ? "Alert: " + data.alert : solved ? "Checkout is working again." : "Nothing is broken yet.");
+
+  const id = data.question ? data.question.id : null;
+  if (id !== questionId) {
+    questionId = id;
+    $("question").hidden = id === null;
+    if (id !== null) {
+      $("action").textContent = data.question.action + "?";
+      $("reason").textContent = data.question.reason;
+      $("yes").disabled = $("no").disabled = false;
+      $("question").scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+async function refresh() {
+  try { update(await (await fetch("/api/state")).json()); }
+  catch { $("status").className = "bad"; $("status").textContent = "Lost contact with the dashboard. Is start.py still running?"; }
+}
+
+async function send(path, body) {
+  problem = "";
+  try {
+    const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) problem = (await response.json()).detail;
+  } catch { problem = "Lost contact with the dashboard."; }
+  await refresh();
+}
+
+function answer(allow) {
+  $("yes").disabled = $("no").disabled = true;
+  send("/api/answer", { id: questionId, allow });
+}
+
+$("break").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/break", { what: $("what").value }); };
+$("run").onclick = () => { $("steps").replaceChildren(); shown = 0; send("/api/run", { mode: $("mode").value }); };
+$("yes").onclick = () => answer(true);
+$("no").onclick = () => answer(false);
+
+(async function loop() { await refresh(); setTimeout(loop, 500); })();
+</script>
+</body>
+</html>

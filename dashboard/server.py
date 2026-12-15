@@ -26,10 +26,20 @@ APPROVAL_SECONDS = 60 if ONLINE else 300  # online, do not keep other visitors w
 STEP_PAUSE = float(os.getenv("STEP_PAUSE", "0.7"))  # so people can follow the demo
 
 
-def ai_ready() -> bool:
-    """Online, AI also needs a password, so strangers cannot spend the owner's AI credit."""
+def missing_settings() -> list[str]:
+    """Names (never values) of the settings that AI mode still needs.
+
+    Online, AI also needs a password, so strangers cannot spend the owner's AI credit.
+    """
     names = ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"] + (["DEMO_PASSWORD"] if ONLINE else [])
-    return all(os.getenv(name) for name in names)
+    return [name for name in names if not os.getenv(name, "").strip()]
+
+
+def ai_ready() -> bool:
+    return not missing_settings()
+
+
+print("AI mode is ready." if ai_ready() else f"AI mode is off. Blank or missing: {', '.join(missing_settings())}", flush=True)
 
 
 class Session:
